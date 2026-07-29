@@ -205,6 +205,7 @@ canvas{background:#fafafa;border:1px solid var(--line);border-radius:12px;touch-
 .readout{display:grid;grid-template-columns:1fr 1fr;gap:8px;font-size:13px;margin-top:4px}
 .readout .box{background:#fafafa;border:1px solid var(--line);border-radius:10px;padding:9px 11px;text-align:center}
 .readout .box b{display:block;font-size:20px;font-variant-numeric:tabular-nums;color:var(--accent);margin-top:2px}
+.readout .box .ax{display:block;font-size:10px;color:var(--muted);margin-top:1px}
 .readout .box.p b{color:var(--warn)}
 .readout .box.p.off b{color:var(--muted)}
 .back{display:block;text-align:center;margin-top:14px;color:var(--muted);font-size:13px;text-decoration:none}
@@ -213,8 +214,8 @@ canvas{background:#fafafa;border:1px solid var(--line);border-radius:12px;touch-
 <h1>ジョイスティックモニタ（実機不要・リモコン単体）</h1>
 <div class='padwrap'><canvas id='pad' width='240' height='240'></canvas></div>
 <div class='readout'>
-  <div class='box'>X (raw)<b id='vx'>128</b></div>
-  <div class='box'>Y (raw)<b id='vy'>128</b></div>
+  <div class='box'>X = 前後 (raw)<b id='vx'>128</b><span class='ax'>255:前 / 0:後</span></div>
+  <div class='box'>Y = 左右 (raw)<b id='vy'>128</b><span class='ax'>255:右 / 0:左</span></div>
   <div class='box'>X (center基準)<b id='vcx'>0</b></div>
   <div class='box'>Y (center基準)<b id='vcy'>0</b></div>
   <div class='box p off' id='pbox' style='grid-column:1/3'>押し込み(P)<b id='vp'>OFF</b></div>
@@ -242,9 +243,18 @@ canvas{background:#fafafa;border:1px solid var(--line);border-radius:12px;touch-
     ctx.moveTo(CX-R,CY); ctx.lineTo(CX+R,CY); ctx.stroke();
     // dead-zone ring (approx, purely visual reference)
     ctx.strokeStyle='#f0a020'; ctx.beginPath(); ctx.arc(CX,CY,R*0.12,0,Math.PI*2); ctx.stroke();
-    // dot: horizontal = x (raw), vertical = y INVERTED so higher raw = up on screen
+    // 方向ラベル（前後=X軸, 左右=Y軸）
+    ctx.fillStyle='#9ca3af'; ctx.font='11px sans-serif'; ctx.textAlign='center';
+    ctx.fillText('前 X=255',CX,14);
+    ctx.fillText('後 X=0',CX,H-5);
+    ctx.save(); ctx.textAlign='left';  ctx.fillText('左 Y=0',4,CY-6);      ctx.restore();
+    ctx.save(); ctx.textAlign='right'; ctx.fillText('右 Y=255',W-4,CY-6);  ctx.restore();
+    // このハードのジョイスティックは軸の割り当てが画面とは入れ替わっている:
+    //   X軸 = 前後 (x=255:前進 / x=0:後進)  -> 画面の縦方向
+    //   Y軸 = 左右 (y=255:右   / y=0:左  )  -> 画面の横方向
     var nx=(x-128)/128, ny=(y-128)/128; // -1..~1
-    var px=CX+nx*R, py=CY-ny*R;
+    var px=CX+ny*R;  // 横 = Y軸(左右)
+    var py=CY-nx*R;  // 縦 = X軸(前後)。上が前進になるよう反転
     ctx.fillStyle='#2563eb';
     ctx.beginPath(); ctx.arc(px,py,10,0,Math.PI*2); ctx.fill();
   }
