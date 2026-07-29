@@ -39,6 +39,11 @@ enum RemoteEvent {
 class RemoteStateMachine {
 public:
   static void checkButtonPress();
+  static void checkDevModeGesture();
+  // Tight-polls the dev-mode tap gesture while the pairing button is held.
+  // Called from the BLE scan loop because SCANNING blocks inside the scan, so
+  // the normal per-loop checkDevModeGesture() never gets to run there.
+  static void pollDevModeGestureWhileHeld();
   static void manageStateActions();
   static void handleEvent(RemoteEvent event);
   static RemoteState getCurrentState();
@@ -78,6 +83,13 @@ private:
   static void resetRebootCount_wasConnected();
   static void performedReboot();
   static bool canReboot();
+
+  // Wi-Fi Remote Test Mode entry gesture (SCANNING only, matching production
+  // wheeebo's WiFi-OTA gesture exactly): hold the pairing button and tap the
+  // joystick push button 10 times.
+  static uint8_t devTapCount;
+  static int devLastStickP;
+  static unsigned long devLastTapMs;
 };
 
 #endif // MAIN_STATE_MACHINE_H

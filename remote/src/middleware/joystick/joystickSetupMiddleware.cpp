@@ -6,6 +6,9 @@ int JoystickSetupMiddleware::stick_center_offset_x = 0;
 int JoystickSetupMiddleware::stick_center_offset_y = 0;
 
 void JoystickSetupMiddleware::initializeJoystick() {
+
+  unsigned long oneSecondCycle = 0;
+
   // Obtaining correction values to calculate the center of the stick
   stick_center_offset_x =
       128 -
@@ -13,43 +16,35 @@ void JoystickSetupMiddleware::initializeJoystick() {
   stick_center_offset_y =
       128 -
       analogRead(STICK_Y) / 16; // Stick Neutral ADC Value = 2048 / 16 = 128
+  Serial.print("StickCenter_offset(X): ");
+  Serial.println(stick_center_offset_x);
+  Serial.print("StickCenter_offset(Y): ");
+  Serial.println(stick_center_offset_y);
 
-  Serial.println("=== Joystick Diagnostic Tool ===");
-  Serial.printf("Startup offset X=%d, Y=%d | Limit=%.1f | Deadzone=+-%d\n",
-                stick_center_offset_x, stick_center_offset_y,
-                (float)STICK_VALUE_MOVE2, JOY_CENTER_MARGIN);
-
+  // Joystick input prohibited at startup
   if ((stick_center_offset_x > (STICK_VALUE_MOVE2)) ||
       (stick_center_offset_x < (-1 * STICK_VALUE_MOVE2)) ||
       (stick_center_offset_y > (STICK_VALUE_MOVE2)) ||
       (stick_center_offset_y < (-1 * STICK_VALUE_MOVE2))) {
-    // In diagnostic mode: print warning but do NOT go to deep sleep
-    Serial.println("!!! StickCenter_offset_ERROR - continuing in diagnostic mode !!!");
-    Serial.println("Joystick center is out of range. Adjust deadzone or recenter joystick.");
+    Serial.println("StickCenter_offset_ERROR");
+    // Periodic execution at 1 second intervals
+    int LED_count = 6;
+    bool LED_state = true;
+    while (LED_count > 0) {
+      if (oneSecondCycle < millis()) {
+        digitalWrite(LED_ERR, LED_state); // Blink ERR_LED
+        Serial.println(LED_count);
+        LED_count--;
+        LED_state = !LED_state;
+        oneSecondCycle = millis() + 1000;
+      }
+    }
+    Serial.println("DeepsleepMode...");
+    esp_sleep_enable_ext0_wakeup(POWER_BUTTON, LOW);
+    // esp_sleep_enable_ext1_wakeup(POWER_BUTTON | STAT1,
+    // ESP_EXT1_WAKEUP_ALL_LOW);
+    esp_deep_sleep_start();
   }
-
-  Serial.println("--- Live joystick values will follow (format: rawX /16 offset finalX[DZ?]) ---");
-}
-
-void JoystickSetupMiddleware::printCurrentValues() {
-  int rawX = analogRead(STICK_X);
-  int rawY = analogRead(STICK_Y);
-  int x16  = rawX / 16;
-  int y16  = rawY / 16;
-  int finalX = x16 + stick_center_offset_x;
-  int finalY = y16 + stick_center_offset_y;
-
-  if (finalX > 255) finalX = 255;
-  else if (finalX < 0) finalX = 0;
-  if (finalY > 255) finalY = 255;
-  else if (finalY < 0) finalY = 0;
-
-  bool deadX = (finalX < 128 + JOY_CENTER_MARGIN && finalX > 128 - JOY_CENTER_MARGIN);
-  bool deadY = (finalY < 128 + JOY_CENTER_MARGIN && finalY > 128 - JOY_CENTER_MARGIN);
-
-  Serial.printf("X: raw=%4d /16=%3d offs=%3d -> %3d%s  |  Y: raw=%4d /16=%3d offs=%3d -> %3d%s\n",
-                rawX, x16, stick_center_offset_x, finalX, deadX ? "[DZ]" : "    ",
-                rawY, y16, stick_center_offset_y, finalY, deadY ? "[DZ]" : "    ");
 }
 
 RemoteData JoystickSetupMiddleware::getJoystickInformation() {

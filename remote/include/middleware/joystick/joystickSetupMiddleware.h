@@ -18,7 +18,6 @@ class JoystickSetupMiddleware {
 public:
   static void initializeJoystick();
   static RemoteData getJoystickInformation();
-  static void printCurrentValues();
 
 private:
   static int stick_center_offset_x;
