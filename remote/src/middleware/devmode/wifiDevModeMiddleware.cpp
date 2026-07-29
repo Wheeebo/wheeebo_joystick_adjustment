@@ -28,7 +28,8 @@ extern const char WHEEEBO_REMOTETEST_FW_MARKER[] __attribute__((used)) =
 
 namespace {
 
-const char *AP_PASSWORD = "wheeebotest";
+// 本番ファーム(wheeebo v1.8.0)のWiFi OTAと同じパスワード。覚えるものを増やさない。
+const char *AP_PASSWORD = "wheeeboota";
 
 WebServer devServer(80);
 DNSServer dnsServer; // captive portal: resolve every host to the AP's own IP
