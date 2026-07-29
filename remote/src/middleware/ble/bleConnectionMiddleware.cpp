@@ -25,18 +25,25 @@ BLEConnectionMiddleware::scanForClosestServer(const char *serviceUUID) {
 
     NimBLEScan *pBLEScan = NimBLEDevice::getScan();
     pBLEScan->setActiveScan(true);
-    NimBLEScanResults devices = pBLEScan->start(3);
 
-    if (devices.getCount() == 0) {
-      Serial.println("No devices found, commencing retry...1");
-      continue;
-    }
+    // スキャンを1秒ごとのスライスに分割する。各スライスの前でペアリングボタンの
+    // 押下を確認し、押されていれば「リモコンテストモード」の10連打ジェスチャーを
+    // ここでポーリングする（BLEスキャン中はボタン読み取りがブロックされるため、
+    // SCANNING中にジェスチャーを検出できるのはこの場所だけ）。
+    for (int slice = 0; slice < 3; slice++) {
+      RemoteStateMachine::pollDevModeGestureWhileHeld();
 
-    // Filter devices by the advertising service
-    for (int i = 0; i < devices.getCount(); i++) {
-      NimBLEAdvertisedDevice device = devices.getDevice(i);
-      if (device.isAdvertisingService(NimBLEUUID(serviceUUID))) {
-        validDevices.push_back(device);
+      NimBLEScanResults devices = pBLEScan->start(1);
+
+      for (int i = 0; i < devices.getCount(); i++) {
+        NimBLEAdvertisedDevice device = devices.getDevice(i);
+        if (device.isAdvertisingService(NimBLEUUID(serviceUUID))) {
+          validDevices.push_back(device);
+        }
+      }
+
+      if (!validDevices.empty()) {
+        break;
       }
     }
 

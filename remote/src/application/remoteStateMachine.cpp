@@ -11,10 +11,15 @@
 #include "remote/include/hardware/wakeupHardware.h"
 #include "remote/include/middleware/ble/bleBondMiddleware.h"
 #include "remote/include/middleware/ble/bleConnectionMiddleware.h"
+#include "remote/include/middleware/devmode/wifiDevModeMiddleware.h"
 #include "remote/include/middleware/joystick/joystickSetupMiddleware.h"
 
 #include "esp_sleep.h"
 #include "esp_system.h"
+
+// Watchdog timer owned by remote.cpp; fed during the dev-mode gesture's
+// busy-poll loop (see pollDevModeGestureWhileHeld()).
+extern hw_timer_t *timer;
 
 #define PAIRING_BUTTON GPIO_NUM_36
 #define LONG_PRESS_DURATION                                                    \
@@ -40,6 +45,12 @@ uint16_t RemoteStateMachine::connectedServerConnectionID;
 // Initialize the static member variable
 RemoteState RemoteStateMachine::currentState = RemoteState::INITIALIZING;
 bool RemoteStateMachine::stateEntryActionsPerformed = false;
+
+// Wi-Fi Remote Test Mode entry gesture state (matches production wheeebo's
+// WiFi-OTA gesture: hold pairing button + tap joystick push button 10x).
+uint8_t RemoteStateMachine::devTapCount = 0;
+int RemoteStateMachine::devLastStickP = HIGH;
+unsigned long RemoteStateMachine::devLastTapMs = 0;
 
 void RemoteStateMachine::initialize() {
   // Initialize the state machine
@@ -96,6 +107,73 @@ void RemoteStateMachine::checkButtonPress() {
     buttonPressTime = 0;
     isLongPress = false;
   }
+}
+
+// Wi-Fi Remote Test Mode entry gesture: hold the pairing button and tap the
+// joystick push button (STICK_P) 10 times, while SCANNING (not yet paired,
+// not charging) -- identical UX to production wheeebo's WiFi-OTA gesture, so
+// there is only one gesture to remember across every Wheeebo firmware.
+void RemoteStateMachine::checkDevModeGesture() {
+  if (currentState != RemoteState::SCANNING) {
+    devTapCount = 0;
+    devLastStickP = HIGH;
+    return;
+  }
+
+  // The pairing button must be held down throughout the whole gesture.
+  if (digitalRead(PAIRING_BUTTON) != LOW) {
+    devTapCount = 0;
+    devLastStickP = HIGH;
+    return;
+  }
+
+  unsigned long now = millis();
+
+  // Drop a stale partial gesture if taps come too slowly.
+  if (devTapCount > 0 && (now - devLastTapMs) > 3000) {
+    devTapCount = 0;
+  }
+
+  // Count press edges of the joystick push button (pressed = LOW), debounced.
+  int stickP = digitalRead(STICK_P);
+  if (devLastStickP == HIGH && stickP == LOW && (now - devLastTapMs) > 60) {
+    devTapCount++;
+    devLastTapMs = now;
+    Serial.printf("Dev-mode gesture: joystick tap %d/10\n", devTapCount);
+
+    if (devTapCount >= 10) {
+      devTapCount = 0;
+      isLongPress = true; // suppress checkButtonPress() short-press on release
+      Serial.println("Dev-mode gesture complete -> entering Wi-Fi Remote Test Mode");
+      WifiDevModeMiddleware::startDevMode(); // never returns
+    }
+  }
+  devLastStickP = stickP;
+}
+
+// While the pairing button is held during SCANNING, the BLE scan would block
+// button sampling and the 10-tap gesture would be missed. So whenever the
+// pairing button is held we pause here and poll the taps in a tight loop
+// until the gesture completes (-> dev mode, never returns) or the button is
+// released. Mirrors production wheeebo's pollOtaGestureWhileHeld() exactly.
+void RemoteStateMachine::pollDevModeGestureWhileHeld() {
+  if (currentState != RemoteState::SCANNING) {
+    return;
+  }
+  if (digitalRead(PAIRING_BUTTON) != LOW) {
+    return; // not held -> normal scanning, no overhead
+  }
+  Serial.println("Dev-mode gesture: pairing held, polling joystick taps...");
+  while (digitalRead(PAIRING_BUTTON) == LOW) {
+    if (timer != nullptr) {
+      timerWrite(timer, 0); // feed watchdog during the busy-poll
+    }
+    checkDevModeGesture(); // counts taps; enters dev mode at 10 (never returns)
+    delay(5);               // ~5ms sampling, well under the 60ms tap debounce
+  }
+  // Button released before completing -> drop the partial gesture.
+  devTapCount = 0;
+  devLastStickP = HIGH;
 }
 
 void RemoteStateMachine::handleLongPress() {
@@ -271,40 +349,33 @@ void RemoteStateMachine::manageStateActions() {
       Serial.print("Charging Mode: ");
       Serial.println(String(batterySOC) + "%" + ", " +
                      String(analogRead(V_BAT)));
-      JoystickSetupMiddleware::printCurrentValues();
 
-      loop100Milliseconds = millis() + 200;
+      loop100Milliseconds = millis() + 100;
     }
     break;
   case RemoteState::SCANNING:
-    if (loop100Milliseconds < millis()) {
-      JoystickSetupMiddleware::printCurrentValues();
-      loop100Milliseconds = millis() + 200;
-    }
+    // リモコンテストモードのジェスチャー: ペアリングボタン押しっぱなし +
+    // ジョイスティック押し込み10連打。タップの立ち上がりを取りこぼさないよう
+    // 毎ループ確認する。
+    checkDevModeGesture();
     if (loop1000Milliseconds < millis()) {
       handlePlugInEvent();
       loop1000Milliseconds = millis() + 1000;
     }
     break;
   case RemoteState::CONNECTING:
-    if (loop100Milliseconds < millis()) {
-      JoystickSetupMiddleware::printCurrentValues();
-      loop100Milliseconds = millis() + 200;
-    }
     if (loop1000Milliseconds < millis()) {
       handlePlugInEvent();
       loop1000Milliseconds = millis() + 1000;
     }
+    // Actions for Connected state
     break;
   case RemoteState::CONNECTED:
-    if (loop100Milliseconds < millis()) {
-      JoystickSetupMiddleware::printCurrentValues();
-      loop100Milliseconds = millis() + 200;
-    }
     if (loop1000Milliseconds < millis()) {
       handlePlugInEvent();
       loop1000Milliseconds = millis() + 1000;
     }
+    // Actions for Connected state
     break;
   case RemoteState::BONDED:
 
